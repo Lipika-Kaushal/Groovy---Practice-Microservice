@@ -1,0 +1,163 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-quickcommerce}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./infra/postgres/init-multiple-databases.sh:/docker-entrypoint-initdb.d/init-multiple-databases.sh:ro
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-quickcommerce}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-quickcommerce}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:-change-me}
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  catalog:
+    build:
+      context: .
+      dockerfile: services/catalog/Dockerfile
+    environment:
+      CATALOG_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-quickcommerce}:${POSTGRES_PASSWORD:-change-me}@postgres:5432/catalog_db
+      JWT_SECRET: ${JWT_SECRET:-change-this-long-random-secret}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      RABBITMQ_URL: ${RABBITMQ_URL:-amqp://quickcommerce:change-me@rabbitmq:5672//}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "8001:8001"
+    restart: unless-stopped
+
+  cart:
+    build:
+      context: .
+      dockerfile: services/cart/Dockerfile
+    environment:
+      CART_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-quickcommerce}:${POSTGRES_PASSWORD:-change-me}@postgres:5432/cart_db
+      JWT_SECRET: ${JWT_SECRET:-change-this-long-random-secret}
+      CATALOG_SERVICE_URL: http://catalog:8001
+      RABBITMQ_URL: ${RABBITMQ_URL:-amqp://quickcommerce:change-me@rabbitmq:5672//}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      catalog:
+        condition: service_started
+    ports:
+      - "8002:8002"
+    restart: unless-stopped
+
+  orders:
+    build:
+      context: .
+      dockerfile: services/orders/Dockerfile
+    environment:
+      ORDERS_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-quickcommerce}:${POSTGRES_PASSWORD:-change-me}@postgres:5432/orders_db
+      JWT_SECRET: ${JWT_SECRET:-change-this-long-random-secret}
+      CART_SERVICE_URL: http://cart:8002
+      CATALOG_SERVICE_URL: http://catalog:8001
+      RABBITMQ_URL: ${RABBITMQ_URL:-amqp://quickcommerce:change-me@rabbitmq:5672//}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      cart:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+    ports:
+      - "8003:8003"
+    restart: unless-stopped
+
+  payments:
+    build:
+      context: .
+      dockerfile: services/payments/Dockerfile
+    environment:
+      PAYMENTS_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-quickcommerce}:${POSTGRES_PASSWORD:-change-me}@postgres:5432/payments_db
+      JWT_SECRET: ${JWT_SECRET:-change-this-long-random-secret}
+      RABBITMQ_URL: ${RABBITMQ_URL:-amqp://quickcommerce:change-me@rabbitmq:5672//}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    ports:
+      - "8004:8004"
+    restart: unless-stopped
+
+  notifications:
+    build:
+      context: .
+      dockerfile: services/notifications/Dockerfile
+    environment:
+      NOTIFICATIONS_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-quickcommerce}:${POSTGRES_PASSWORD:-change-me}@postgres:5432/notifications_db
+      JWT_SECRET: ${JWT_SECRET:-change-this-long-random-secret}
+      RABBITMQ_URL: ${RABBITMQ_URL:-amqp://quickcommerce:change-me@rabbitmq:5672//}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    ports:
+      - "8005:8005"
+    restart: unless-stopped
+
+  gateway:
+    image: nginx:1.27-alpine
+    volumes:
+      - ./infra/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - catalog
+      - cart
+      - orders
+      - payments
+      - notifications
+    ports:
+      - "8080:80"
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    depends_on:
+      - gateway
+    ports:
+      - "5173:80"
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
