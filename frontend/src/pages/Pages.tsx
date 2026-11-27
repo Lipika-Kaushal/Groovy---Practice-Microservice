@@ -15,6 +15,47 @@ const storedOrders = () => {
 }
 type Order = { id: string; createdAt: string; status: string; total: number; items: { product: Product; quantity: number }[]; address: string; payment: string }
 
+const orderSteps = [
+  { title: 'Order confirmed', detail: 'We have received your order.' },
+  { title: 'Order packed', detail: 'Your groceries are being packed.' },
+  { title: 'Out for delivery', detail: 'Your delivery partner is on the way.' },
+  { title: 'Delivered', detail: 'Your order has arrived. Enjoy!' },
+]
+
+function orderStage(status: string) {
+  const normalized = status.toLowerCase().replace(/_/g, ' ')
+  if (normalized === 'delivered') return 3
+  if (normalized === 'out for delivery') return 2
+  if (normalized === 'preparing' || normalized === 'packed') return 1
+  return 0
+}
+
+function OrderProgress({ status }: { status: string }) {
+  const currentStage = orderStage(status)
+  return (
+    <ol aria-label="Order progress" className="space-y-0">
+      {orderSteps.map((step, index) => {
+        const complete = index <= currentStage
+        const current = index === currentStage
+        return (
+          <li key={step.title} aria-current={current ? 'step' : undefined} className="flex min-h-[76px] gap-4">
+            <span className="relative flex w-9 shrink-0 justify-center">
+              <span className={`z-10 flex h-9 w-9 items-center justify-center rounded-full text-xs font-extrabold ${complete ? 'bg-brand text-white' : 'border border-[#e5dfe6] bg-white text-muted'}`}>
+                {complete ? <Check size={16} strokeWidth={3} /> : index + 1}
+              </span>
+              {index < orderSteps.length - 1 && <span className={`absolute left-1/2 top-9 h-[calc(100%-12px)] w-px -translate-x-1/2 ${index < currentStage ? 'bg-brand' : 'bg-[#eee2d8]'}`} />}
+            </span>
+            <span className="pb-5">
+              <span className={`block text-sm font-extrabold ${current ? 'text-brand' : complete ? 'text-ink' : 'text-muted'}`}>{step.title}</span>
+              <span className="mt-1 block text-xs text-muted">{step.detail}</span>
+            </span>
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
 export function HomePage({ products, loading, apiMessage }: { products: Product[]; loading: boolean; apiMessage: string }) {
   const featured = products.slice(0, 5)
   return (
@@ -131,7 +172,7 @@ export function CheckoutPage() {
     clear()
     addNotice('Order confirmed!', `Your order ${newOrder.id} is being prepared.`)
     setPlacing(false)
-    navigate(`/order-confirmation/${newOrder.id}`)
+    navigate(`/track-order/${newOrder.id}`)
   }
   return <main className="page-wrap"><PageHeading eyebrow="Almost there" title="Checkout" subtitle="Just a couple more details and these goodies are yours." /><form onSubmit={placeOrder} className="grid items-start gap-6 lg:grid-cols-[1fr_360px]"><div className="space-y-5"><section className="rounded-2xl border border-[#eee2d8] p-5 sm:p-6"><h2 className="flex items-center gap-2 font-extrabold"><MapPin size={18} className="text-brand" /> Delivery address</h2><textarea value={address} onChange={event => setAddress(event.target.value)} rows={3} placeholder="Flat / house no., street, landmark, area..." className="mt-4 w-full resize-y rounded-xl border border-[#eee2d8] p-3 text-sm outline-none focus:border-brand focus:ring-4 focus:ring-brand/5" /><button type="button" onClick={() => setAddress('Apartment 24, 2nd Cross, Indiranagar, Bengaluru, Karnataka 560038')} className="mt-2 text-xs font-bold text-brand hover:underline">Use my saved home address</button></section><section className="rounded-2xl border border-[#eee2d8] p-5 sm:p-6"><h2 className="flex items-center gap-2 font-extrabold"><CreditCard size={18} className="text-brand" /> Payment method</h2><div className="mt-4 grid gap-2 sm:grid-cols-3">{['UPI', 'Card', 'Cash on delivery'].map(method => <button key={method} type="button" onClick={() => setPayment(method)} className={`rounded-xl border px-3 py-3 text-left text-xs font-bold ${payment === method ? 'border-brand bg-[#fff5ee] text-brand' : 'border-[#f1e4dc] text-ink hover:border-brand/40'}`}><span className={`mr-2 inline-flex h-4 w-4 items-center justify-center rounded-full border ${payment === method ? 'border-brand bg-brand text-white' : 'border-[#cfc6d1]'}`}>{payment === method && <Check size={11} />}</span>{method}</button>)}</div></section>{error && <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}</div><OrderSummary subtotal={subtotal} total={total} action={<button disabled={placing} type="submit" className="w-full rounded-xl bg-brand py-3.5 text-sm font-extrabold text-white hover:bg-[#b93e38] disabled:opacity-60">{placing ? 'Placing your order...' : `Place order  -  ${money(total)}`}</button>} /></form></main>
 }
@@ -139,7 +180,8 @@ export function CheckoutPage() {
 export function ConfirmationPage() {
   const { orderId } = useParams()
   const order = storedOrders().find(item => item.id === orderId)
-  return <main className="page-wrap"><div className="mx-auto max-w-lg rounded-3xl border border-[#f1e4dc] bg-white px-6 py-10 text-center shadow-soft"><span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#eef8e9] text-[#3d8b42]"><Check size={30} strokeWidth={3} /></span><p className="mt-5 text-[10px] font-extrabold uppercase tracking-[.18em] text-brand">Order confirmed</p><h1 className="mt-2 text-3xl font-black text-ink">Good things are on the way.</h1><p className="mt-3 text-sm leading-6 text-muted">Thanks for shopping with us. We'll get your order ready and bring it over in a jiffy.</p><div className="my-6 rounded-xl bg-[#fffaf5] p-4 text-left"><div className="flex justify-between text-xs text-muted"><span>Order ID</span><span className="font-bold text-ink">{orderId}</span></div>{order && <><div className="mt-3 flex justify-between text-xs text-muted"><span>Delivery to</span><span className="max-w-[65%] text-right font-semibold text-ink">{order.address}</span></div><div className="mt-3 flex justify-between text-xs text-muted"><span>Total paid</span><span className="font-bold text-ink">{money(order.total)}</span></div></>}</div><Link to={`/track-order/${orderId}`} className="block rounded-xl bg-brand py-3.5 text-sm font-bold text-white hover:bg-[#b93e38]">Track your order</Link><Link to="/" className="mt-4 inline-block text-xs font-bold text-brand hover:underline">Back to home</Link></div></main>
+  if (!order) return <main className="page-wrap"><EmptyState title="Order not found" body="We couldn't find that order on this device. Check your order history for your latest updates." cta="View orders" to="/orders" /></main>
+  return <main className="page-wrap"><PageHeading eyebrow="Order confirmed" title="Good things are on the way." subtitle="Your order is confirmed. Follow each step as it makes its way to you." /><div className="mx-auto grid max-w-4xl gap-5 md:grid-cols-[1fr_320px]"><section className="rounded-2xl border border-[#eee2d8] bg-white p-5 sm:p-6"><h2 className="mb-5 text-base font-extrabold text-ink">Delivery progress</h2><OrderProgress status={order.status} /></section><aside className="rounded-2xl border border-[#eee2d8] bg-white p-5"><h2 className="font-extrabold">Order details</h2><p className="mt-3 flex justify-between text-xs text-muted"><span>Order ID</span><span className="font-bold text-ink">{order.id}</span></p><p className="mt-3 flex justify-between gap-3 text-xs text-muted"><span>Delivery to</span><span className="text-right font-semibold text-ink">{order.address}</span></p><p className="mt-3 flex justify-between text-xs text-muted"><span>Total</span><span className="font-bold text-ink">{money(order.total)}</span></p><div className="mt-4 border-t border-[#f1e4dc] pt-4"><p className="text-xs font-bold text-ink">Items in this order</p>{order.items.map(({ product, quantity }) => <p key={product.id} className="mt-2 flex justify-between gap-2 text-xs text-muted"><span>{product.name} x {quantity}</span><span>{money(product.price * quantity)}</span></p>)}</div></aside></div><div className="mx-auto mt-5 flex max-w-4xl flex-wrap gap-3"><Link to="/orders" className="rounded-xl border border-[#f0c9bd] px-5 py-3 text-sm font-bold text-brand hover:bg-[#fff5ee]">View all orders</Link><Link to="/" className="rounded-xl bg-brand px-5 py-3 text-sm font-bold text-white hover:bg-[#b93e38]">Continue shopping</Link></div></main>
 }
 
 export function OrdersPage() {
@@ -152,8 +194,7 @@ export function TrackingPage() {
   const { orderId } = useParams()
   const order = storedOrders().find(item => item.id === orderId)
   if (!order) return <main className="page-wrap"><EmptyState title="No order found" body="We couldn't find that order on this device. Check your order history for your latest updates." cta="View orders" to="/orders" /></main>
-  const steps = [['Confirmed', 'We have your order'], ['Preparing', 'Your picks are being packed'], ['On the way', 'Your delivery partner is en route'], ['Delivered', 'Enjoy the good stuff']]
-  return <main className="page-wrap"><PageHeading eyebrow={`Order ${order.id}`} title="Your goodies are moving" subtitle="We'll keep you posted every step of the way." /><div className="grid gap-5 md:grid-cols-[1fr_320px]"><section className="rounded-2xl border border-[#eee2d8] p-6"><div className="rounded-xl bg-[#fffaf5] p-4"><p className="flex items-center gap-2 text-sm font-extrabold text-brand"><Clock3 size={17} /> Arriving in 8 to 12 minutes</p><p className="mt-1 text-xs text-muted">A little speed, a lot of care.</p></div><div className="mt-7 space-y-6">{steps.map(([title, detail], i) => <div key={title} className="flex gap-4"><span className={`relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${i === 0 ? 'bg-brand text-white' : 'border border-[#e5dfe6] bg-white text-muted'}`}>{i === 0 ? <Check size={15} /> : <span className="text-[10px] font-bold">{`0${i + 1}`}</span>}{i < steps.length - 1 && <span className="absolute left-1/2 top-8 h-6 w-px bg-[#eee2d8]" />}</span><div><p className={`text-sm font-bold ${i === 0 ? 'text-ink' : 'text-muted'}`}>{title}</p><p className="mt-1 text-xs text-muted">{detail}</p></div></div>)}</div></section><aside className="rounded-2xl border border-[#eee2d8] p-5"><h2 className="font-extrabold">Delivery details</h2><p className="mt-3 flex gap-2 text-xs leading-5 text-muted"><MapPin size={15} className="mt-0.5 shrink-0 text-brand" />{order.address}</p><div className="mt-4 border-t border-[#f1e4dc] pt-4"><p className="text-xs font-bold text-ink">Items in this order</p>{order.items.map(({ product, quantity }) => <p key={product.id} className="mt-2 flex justify-between text-xs text-muted"><span>{product.name} x {quantity}</span><span>{money(product.price * quantity)}</span></p>)}</div></aside></div></main>
+  return <main className="page-wrap"><PageHeading eyebrow={`Order ${order.id}`} title={orderSteps[orderStage(order.status)].title} subtitle="Your order progress, from confirmation to delivery." /><div className="grid gap-5 md:grid-cols-[1fr_320px]"><section className="rounded-2xl border border-[#eee2d8] bg-white p-5 sm:p-6"><div className="mb-6 rounded-xl bg-[#fffaf5] p-4"><p className="flex items-center gap-2 text-sm font-extrabold text-brand"><Clock3 size={17} /> Arriving in 8 to 12 minutes</p><p className="mt-1 text-xs text-muted">A little speed, a lot of care.</p></div><OrderProgress status={order.status} /></section><aside className="rounded-2xl border border-[#eee2d8] bg-white p-5"><h2 className="font-extrabold">Delivery details</h2><p className="mt-3 flex gap-2 text-xs leading-5 text-muted"><MapPin size={15} className="mt-0.5 shrink-0 text-brand" />{order.address}</p><div className="mt-4 border-t border-[#f1e4dc] pt-4"><p className="text-xs font-bold text-ink">Items in this order</p>{order.items.map(({ product, quantity }) => <p key={product.id} className="mt-2 flex justify-between text-xs text-muted"><span>{product.name} x {quantity}</span><span>{money(product.price * quantity)}</span></p>)}</div><p className="mt-4 flex justify-between border-t border-[#f1e4dc] pt-4 text-xs text-muted"><span>Order total</span><span className="font-bold text-ink">{money(order.total)}</span></p></aside></div><Link to="/orders" className="mt-5 inline-flex items-center gap-1 text-sm font-bold text-brand hover:underline"><ArrowLeft size={14} /> Back to orders</Link></main>
 }
 
 export function LoginPage({ register = false }: { register?: boolean }) {
